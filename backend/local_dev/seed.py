@@ -90,8 +90,8 @@ def init_and_seed(conn: duckdb.DuckDBPyConnection) -> None:
         ("NAT-TM", "Sustainable Teams Sprint", "Corporate Leadership", 22),
     ]
     conn.executemany(
-        "INSERT INTO llm_course_id_mapping VALUES (?, ?, ?)",
-        [(c[0], c[1], c[2]) for c in course_mappings],
+        "INSERT INTO llm_course_id_mapping VALUES (?, ?, ?, ?, 1)",
+        [(c[0], c[1], c[2], c[3]) for c in course_mappings],
     )
     conn.executemany(
         "INSERT INTO temp_course_id_mapping VALUES (?, ?, ?, ?, ?)",

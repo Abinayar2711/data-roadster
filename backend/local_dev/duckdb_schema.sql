@@ -10,9 +10,12 @@ CREATE TABLE IF NOT EXISTS temp_course_id_mapping (
 );
 
 CREATE TABLE IF NOT EXISTS llm_course_id_mapping (
-    course_type_id VARCHAR PRIMARY KEY,
+    course_type_id VARCHAR,
     course_name VARCHAR,
-    label VARCHAR
+    label VARCHAR,
+    desk_id INTEGER,
+    is_active INTEGER DEFAULT 1,
+    PRIMARY KEY (course_type_id, desk_id)
 );
 
 CREATE TABLE IF NOT EXISTS event (

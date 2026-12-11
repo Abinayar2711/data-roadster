@@ -8,7 +8,7 @@ from typing import Any
 import pymysql
 from pymysql.cursors import DictCursor
 
-from .db import run_query
+from .db import get_backend_mode, run_query
 from .secrets import resolve_staging_db_password
 
 logger = logging.getLogger("roadster.mysql")
@@ -92,35 +92,56 @@ def read_courses(desk_ids: list[int]) -> list[dict[str, Any]]:
           AND cov.value = s.course_type_id
         ORDER BY desk_id, course_name
         """
-        rows = _execute_mysql(sql, desk_ids)
-        return [
-            {
-                "course_type_id": str(r["course_type_id"]),
-                "course_name": str(r["course_name"]),
-                "course_label": str(r.get("course_label") or r["course_name"]),
-                "desk_id": int(r["desk_id"]),
-            }
-            for r in rows
-        ]
+        try:
+            rows = _execute_mysql(sql, desk_ids)
+            return [
+                {
+                    "course_type_id": str(r["course_type_id"]),
+                    "course_name": str(r["course_name"]),
+                    "course_label": str(r.get("course_label") or r["course_name"]),
+                    "desk_id": int(r["desk_id"]),
+                }
+                for r in rows
+            ]
+        except Exception as exc:
+            logger.warning("Staging MySQL read_courses failed (%s); falling back to llm_course_id_mapping.", exc)
 
-    # Local dev / test fallback when Staging MySQL is not configured
+    # Postgres llm_course_id_mapping / local DuckDB fallback
     placeholders = ", ".join(f":d_{i}" for i in range(len(desk_ids)))
     params = {f"d_{i}": d for i, d in enumerate(desk_ids)}
-    df = run_query(
-        f"""
-        SELECT DISTINCT
-            course_type_id,
-            COALESCE(course_name, course_label, course_type_id) AS course_name,
-            COALESCE(course_label, course_name, course_type_id) AS course_label,
-            desk_id
-        FROM v_llm_secure_event_summary
-        WHERE course_type_id IS NOT NULL
-          AND desk_id IN ({placeholders})
-        ORDER BY desk_id, course_name
-        """,
-        params,
-        desk_ids=desk_ids,
-    )
+    if get_backend_mode() == "postgres":
+        df = run_query(
+            f"""
+            SELECT DISTINCT
+                course_type_id,
+                COALESCE(course_name, label, course_type_id::text) AS course_name,
+                COALESCE(label, course_name, course_type_id::text) AS course_label,
+                desk_id
+            FROM llm_course_id_mapping
+            WHERE course_type_id IS NOT NULL
+              AND desk_id IN ({placeholders})
+              AND COALESCE(is_active, 1) = 1
+            ORDER BY desk_id, course_name
+            """,
+            params,
+            desk_ids=desk_ids,
+        )
+    else:
+        df = run_query(
+            f"""
+            SELECT DISTINCT
+                course_type_id,
+                COALESCE(course_name, course_label, course_type_id) AS course_name,
+                COALESCE(course_label, course_name, course_type_id) AS course_label,
+                desk_id
+            FROM v_llm_secure_event_summary
+            WHERE course_type_id IS NOT NULL
+              AND desk_id IN ({placeholders})
+            ORDER BY desk_id, course_name
+            """,
+            params,
+            desk_ids=desk_ids,
+        )
     return [
         {
             "course_type_id": str(r["course_type_id"]),
