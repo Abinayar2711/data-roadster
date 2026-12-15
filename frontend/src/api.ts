@@ -62,6 +62,8 @@ export async function fetchTeacherReport(payload: {
   course_type_ids: string[];
   employment_type: string;
   desk_id: number | null;
+  apex_name?: string | null;
+  state?: string | null;
   date_from: string | null;
   date_to: string | null;
 }): Promise<TeacherReportResponse> {

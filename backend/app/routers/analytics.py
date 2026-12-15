@@ -7,6 +7,7 @@ import time
 from datetime import date
 from typing import Any
 
+import pandas as pd
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
@@ -245,6 +246,8 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
     cleaned_codes = sorted({c.strip().upper() for c in req.teacher_codes if c.strip()})
     cleaned_cids = sorted({str(cid).strip() for cid in req.course_type_ids if str(cid).strip()})
     emp_key = (req.employment_type or "all").strip().lower()
+    apex_key = (req.apex_name or "").strip().lower()
+    state_key = (req.state or "").strip().lower()
     cache_key = (
         get_backend_mode(),
         tuple(sorted(desk_ids)),
@@ -252,6 +255,8 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
         tuple(cleaned_cids),
         emp_key,
         req.desk_id,
+        apex_key,
+        state_key,
         req.date_from,
         req.date_to,
     )
@@ -290,6 +295,15 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
         where_clauses.append("v.desk_id = :desk_id")
         params["desk_id"] = req.desk_id
 
+    if req.apex_name and req.apex_name.strip():
+        apex_clean = req.apex_name.strip()
+        where_clauses.append("LOWER(COALESCE(v.apex_name, '')) LIKE LOWER(:apex_name)")
+        params["apex_name"] = f"%{apex_clean.removesuffix(' Apex').removesuffix(' apex').strip()}%"
+
+    if req.state and req.state.strip():
+        where_clauses.append("LOWER(COALESCE(v.event_state, '')) LIKE LOWER(:state)")
+        params["state"] = f"%{req.state.strip()}%"
+
     if req.date_from:
         where_clauses.append("v.event_start_date >= :date_from")
         params["date_from"] = req.date_from
@@ -313,6 +327,31 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
     teachers_matched = int(events_df["teacher_code"].nunique()) if not events_df.empty else 0
     avg_per_course = round(total_participants / total_courses, 1) if total_courses > 0 else 0.0
 
+    if not events_df.empty:
+        teacher_summary_df = (
+            events_df.groupby(["teacher_code", "teacher_name"], as_index=False, dropna=False)
+            .agg(
+                courses_taught=("program_id", "nunique"),
+                total_participants=("participants_attended", "sum"),
+            )
+            .sort_values(by=["total_participants", "courses_taught"], ascending=[False, False])
+            .reset_index(drop=True)
+        )
+        teacher_summary_df["avg_participants_per_course"] = (
+            teacher_summary_df["total_participants"]
+            / teacher_summary_df["courses_taught"].replace(0, pd.NA)
+        ).round(1)
+    else:
+        teacher_summary_df = pd.DataFrame(
+            columns=[
+                "teacher_code",
+                "teacher_name",
+                "courses_taught",
+                "total_participants",
+                "avg_participants_per_course",
+            ]
+        )
+
     summary_resp = dataframe_to_response(
         summary_df,
         sql_query=summary_sql,
@@ -322,6 +361,15 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
             x_key="course_name",
             y_keys=["total_participants", "courses_taught"],
             title="Courses & Participants by Course Type",
+        ),
+    )
+    teacher_summary_resp = dataframe_to_response(
+        teacher_summary_df,
+        suggested_chart=ChartSuggestion(
+            chart_type="bar",
+            x_key="teacher_name",
+            y_keys=["total_participants", "courses_taught"],
+            title="Courses & Participants by Teacher",
         ),
     )
     events_resp = dataframe_to_response(
@@ -337,6 +385,7 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
     )
     resp = TeacherReportResponse(
         summary_by_course_type=summary_resp,
+        summary_by_teacher=teacher_summary_resp,
         events=events_resp,
         summary={
             "teachers_matched": teachers_matched,

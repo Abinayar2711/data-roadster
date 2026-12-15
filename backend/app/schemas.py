@@ -35,12 +35,15 @@ class TeacherReportRequest(BaseModel):
     course_type_ids: list[str] = Field(default_factory=list)
     employment_type: str = "all"
     desk_id: int | None = None
+    apex_name: str | None = None
+    state: str | None = None
     date_from: date | None = None
     date_to: date | None = None
 
 
 class TeacherReportResponse(BaseModel):
     summary_by_course_type: DataFrameResponse
+    summary_by_teacher: DataFrameResponse | None = None
     events: DataFrameResponse
     summary: dict[str, Any]
 
