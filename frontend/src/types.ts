@@ -80,6 +80,12 @@ export interface TeacherDetailsResponse {
   ttc_journey: DataFrameResponse;
 }
 
+export interface TeacherInactiveResponse {
+  summary_by_course_type: DataFrameResponse;
+  teachers: DataFrameResponse;
+  summary: Record<string, string | number | null>;
+}
+
 export interface TeacherMeta {
   teacher_code: string;
   teacher_name: string;

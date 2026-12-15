@@ -14,6 +14,8 @@ from pathlib import Path
 import bcrypt
 from fastapi import HTTPException, Request, status
 
+from .db import current_user_var
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_USERS_DB = BACKEND_DIR / "data" / "users.db"
 DEFAULT_SECRET_FILE = BACKEND_DIR / "data" / ".auth_secret"
@@ -183,7 +185,9 @@ def get_current_user(request: Request) -> AuthenticatedUser:
         )
 
     try:
-        return decode_session_token(token)
+        user = decode_session_token(token)
+        current_user_var.set(user.user_name)
+        return user
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

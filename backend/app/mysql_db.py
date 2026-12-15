@@ -3,12 +3,13 @@ from __future__ import annotations
 import logging
 import os
 import time
+import uuid
 from typing import Any
 
 import pymysql
 from pymysql.cursors import DictCursor
 
-from .db import get_backend_mode, run_query
+from .db import current_user_var, format_sql_for_log, get_backend_mode, run_query
 from .secrets import resolve_staging_db_password
 
 logger = logging.getLogger("roadster.mysql")
@@ -26,8 +27,10 @@ def _execute_mysql(sql: str, params: tuple[Any, ...] | list[Any] | None = None) 
     password = resolve_staging_db_password()
 
     started = time.perf_counter()
-    compact_sql = " ".join(sql.split())
-    logger.info("Firing MySQL staging query | host=%s | params=%s | sql=%s", host, params or (), compact_sql)
+    formatted_sql = format_sql_for_log(sql)
+    active_user = current_user_var.get()
+    qid = uuid.uuid4().hex[:8]
+    logger.info("Firing MySQL staging query | qid=%s | user=%s | host=%s | params=%s | sql=\n%s", qid, active_user, host, params or (), formatted_sql)
     last_exc: Exception | None = None
     for attempt in range(2):
         conn = None
@@ -46,12 +49,12 @@ def _execute_mysql(sql: str, params: tuple[Any, ...] | list[Any] | None = None) 
                 cur.execute(sql, params or ())
                 rows = list(cur.fetchall())
             elapsed_ms = (time.perf_counter() - started) * 1000
-            logger.info("MySQL staging query completed | rows=%d | duration_ms=%.1f", len(rows), elapsed_ms)
+            logger.info("MySQL staging query completed | qid=%s | user=%s | rows=%d | duration_ms=%.1f", qid, active_user, len(rows), elapsed_ms)
             return rows
         except pymysql.err.OperationalError as exc:
             last_exc = exc
             if attempt == 0:
-                logger.warning("MySQL staging query transient error (%s); retrying once.", exc)
+                logger.warning("MySQL staging query transient error | qid=%s (%s); retrying once.", qid, exc)
                 time.sleep(0.5)
                 continue
         except Exception as exc:
@@ -63,11 +66,13 @@ def _execute_mysql(sql: str, params: tuple[Any, ...] | list[Any] | None = None) 
 
     elapsed_ms = (time.perf_counter() - started) * 1000
     logger.exception(
-        "MySQL staging query failed | host=%s | duration_ms=%.1f | error=%s | sql=%s",
+        "MySQL staging query failed | qid=%s | user=%s | host=%s | duration_ms=%.1f | error=%s | sql=\n%s",
+        qid,
+        active_user,
         host,
         elapsed_ms,
         last_exc,
-        compact_sql,
+        formatted_sql,
     )
     raise last_exc  # type: ignore[misc]
 

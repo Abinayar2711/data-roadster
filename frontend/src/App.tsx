@@ -10,11 +10,13 @@ import {
   ShieldCheck,
   Sparkles,
   UserCheck,
+  UserX,
   Users,
 } from "lucide-react";
 import { fetchMe, fetchMeta, fetchOverview, logout } from "./api";
 import { AdminCacheView } from "./components/AdminCacheView";
 import { CourseExplorerView } from "./components/CourseExplorerView";
+import { InactiveTeachersView } from "./components/InactiveTeachersView";
 import { LoginView } from "./components/LoginView";
 import { NlpQueryView } from "./components/NlpQueryView";
 import { OverviewView } from "./components/OverviewView";
@@ -23,12 +25,21 @@ import { TeacherDetailsView } from "./components/TeacherDetailsView";
 import { TeacherPerformanceView } from "./components/TeacherPerformanceView";
 import type { LlmConfig, MetaResponse, OverviewResponse, UserSession } from "./types";
 
-type TabId = "overview" | "teachers" | "teacher_details" | "courses" | "participants" | "nlp" | "admin_cache";
+type TabId =
+  | "overview"
+  | "teachers"
+  | "teacher_details"
+  | "inactive_teachers"
+  | "courses"
+  | "participants"
+  | "nlp"
+  | "admin_cache";
 
 const NAV_ITEMS: { id: TabId; label: string; subtitle: string; icon: typeof BarChart2; adminOnly?: boolean; experimental?: boolean }[] = [
   { id: "overview", label: "Overview", subtitle: "Organization KPIs", icon: BarChart2 },
   { id: "teachers", label: "Teacher Performance", subtitle: "Codes & Attendance", icon: GraduationCap },
   { id: "teacher_details", label: "Teacher Details", subtitle: "Profile & TTC Journey", icon: UserCheck },
+  { id: "inactive_teachers", label: "Inactive Teachers", subtitle: "Eligible · Not Taught", icon: UserX },
   { id: "courses", label: "Event Explorer", subtitle: "Apex, District & Desk", icon: BookOpen },
   { id: "participants", label: "Participant Journey", subtitle: "Course History", icon: Users },
   { id: "nlp", label: "Ad-Hoc AI & Graphs", subtitle: "LLM + Semantic Cache", icon: Sparkles, experimental: true },
@@ -225,6 +236,9 @@ export function App() {
           </div>
           <div className={activeTab === "teacher_details" ? "block" : "hidden"}>
             <TeacherDetailsView meta={meta} />
+          </div>
+          <div className={activeTab === "inactive_teachers" ? "block" : "hidden"}>
+            <InactiveTeachersView meta={meta} />
           </div>
           <div className={activeTab === "courses" ? "block" : "hidden"}>
             <CourseExplorerView meta={meta} isActive={activeTab === "courses"} />

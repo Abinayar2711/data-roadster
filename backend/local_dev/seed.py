@@ -137,7 +137,7 @@ def init_and_seed(conn: duckdb.DuckDBPyConnection) -> None:
         ))
         teachers_rows.append((gid, tcode, emp_type, "Active", base_ttc_year))
         for offset, cmap in enumerate(course_mappings[: 2 + (idx % 3)]):
-            ttc_rows.append((gid, cmap[1], str(int(base_ttc_year) + offset), cmap[0]))
+            ttc_rows.append((gid, cmap[1], cmap[1], "Active", 0, str(int(base_ttc_year) + offset), cmap[0]))
 
     first_names = [
         "Aarav", "Vivaan", "Diya", "Anika", "Ishaan", "Myra", "Kabir", "Saanvi",
@@ -173,7 +173,7 @@ def init_and_seed(conn: duckdb.DuckDBPyConnection) -> None:
 
     conn.executemany("INSERT INTO contact VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", contacts)
     conn.executemany("INSERT INTO teacher VALUES (?, ?, ?, ?, ?)", teachers_rows)
-    conn.executemany("INSERT INTO teacher_course_type VALUES (?, ?, ?, ?)", ttc_rows)
+    conn.executemany("INSERT INTO teacher_course_type VALUES (?, ?, ?, ?, ?, ?, ?)", ttc_rows)
 
     events_rows: list[tuple[Any, ...]] = []
     ctf_rows: list[tuple[Any, ...]] = []

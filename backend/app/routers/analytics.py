@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextvars
 import logging
 import time
 from datetime import date
@@ -30,6 +31,8 @@ from ..schemas import (
     SemanticCacheTestRequest,
     SemanticCacheUpdateRequest,
     TeacherDetailsResponse,
+    TeacherInactiveRequest,
+    TeacherInactiveResponse,
     TeacherReportRequest,
     TeacherReportResponse,
 )
@@ -151,10 +154,10 @@ def _compute_overview(desk_ids: list[int]) -> dict[str, Any]:
         return cached[1]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        f_kpis = pool.submit(run_query, load_query_file("overview_kpis.sql"), desk_ids=desk_ids)
-        f_desk = pool.submit(run_query, load_query_file("overview_desk_breakdown.sql"), desk_ids=desk_ids)
-        f_trend = pool.submit(run_query, load_query_file("overview_monthly_trend.sql"), desk_ids=desk_ids)
-        f_apex = pool.submit(run_query, load_query_file("overview_apex_distribution.sql"), desk_ids=desk_ids)
+        f_kpis = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_kpis.sql"), desk_ids=desk_ids)
+        f_desk = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_desk_breakdown.sql"), desk_ids=desk_ids)
+        f_trend = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_monthly_trend.sql"), desk_ids=desk_ids)
+        f_apex = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_apex_distribution.sql"), desk_ids=desk_ids)
 
         kpis_df = f_kpis.result()
         desk_df = f_desk.result()
@@ -201,14 +204,19 @@ def get_overview(user: AuthenticatedUser = Depends(get_current_user)) -> dict[st
     return _compute_overview(user.desk_ids)
 
 
-def _default_one_year_window() -> tuple[date, date]:
+def _default_months_window(months: int) -> tuple[date, date]:
     today = date.today()
-    try:
-        one_year_ago = today.replace(year=today.year - 1)
-    except ValueError:
-        # Handle Feb 29 on leap years
-        one_year_ago = today.replace(year=today.year - 1, day=28)
-    return one_year_ago, today
+    month = today.month - months
+    year = today.year
+    while month <= 0:
+        month += 12
+        year -= 1
+    day = min(today.day, [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])
+    return date(year, month, day), today
+
+
+def _default_one_year_window() -> tuple[date, date]:
+    return _default_months_window(12)
 
 
 def warm_caches_for_desks(desk_sets: list[list[int]] | None = None) -> None:
@@ -295,8 +303,8 @@ def _compute_teacher_report(req: TeacherReportRequest, desk_ids: list[int]) -> T
     events_sql = load_query_file("teacher_performance_events.sql").replace("{{WHERE_CLAUSE}}", where_sql)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f_sum = pool.submit(run_query, summary_sql, params, desk_ids=desk_ids)
-        f_evt = pool.submit(run_query, events_sql, params, desk_ids=desk_ids)
+        f_sum = pool.submit(contextvars.copy_context().run, run_query, summary_sql, params, desk_ids=desk_ids)
+        f_evt = pool.submit(contextvars.copy_context().run, run_query, events_sql, params, desk_ids=desk_ids)
         summary_df = f_sum.result()
         events_df = f_evt.result()
 
@@ -370,6 +378,108 @@ def get_teacher_details(
     return TeacherDetailsResponse(
         personal_details=dataframe_to_response(details_df, sql_query=details_sql, sql_params=params),
         ttc_journey=dataframe_to_response(ttc_df, sql_query=ttc_sql, sql_params=params),
+    )
+
+
+@router.post("/reports/teachers/inactive", response_model=TeacherInactiveResponse)
+def get_inactive_teachers_report(
+    req: TeacherInactiveRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> TeacherInactiveResponse:
+    desk_ids = user.desk_ids
+    cleaned_cids = sorted({str(cid).strip() for cid in req.course_type_ids if str(cid).strip()})
+    if not cleaned_cids:
+        raise HTTPException(status_code=400, detail="Please select at least one course.")
+
+    default_from, default_to = _default_months_window(3)
+    date_from = req.date_from or default_from
+    date_to = req.date_to or default_to
+
+    where_clauses: list[str] = ["1=1"]
+    params: dict[str, Any] = {"date_from": date_from, "date_to": date_to}
+
+    cid_placeholders: list[str] = []
+    for idx, cid in enumerate(cleaned_cids):
+        key = f"cid_{idx}"
+        cid_placeholders.append(f":{key}")
+        params[key] = cid
+    where_clauses.append(f"e.course_type_id IN ({', '.join(cid_placeholders)})")
+
+    if req.employment_type and req.employment_type.lower() != "all":
+        where_clauses.append(
+            "REPLACE(LOWER(COALESCE(e.employment_type, '')), ' ', '') = REPLACE(LOWER(:employment_type), ' ', '')"
+        )
+        params["employment_type"] = req.employment_type
+
+    if req.teacher_status and req.teacher_status.lower() != "all":
+        where_clauses.append("LOWER(TRIM(COALESCE(e.teacher_status, 'Active'))) = LOWER(:teacher_status)")
+        params["teacher_status"] = req.teacher_status
+
+    mv_desk_ids = (
+        [req.desk_id]
+        if (req.desk_id is not None and req.desk_id in desk_ids)
+        else ([-1] if req.desk_id is not None else desk_ids)
+    )
+    mv_desk_sql, mv_desk_params = _desk_filter_sql(mv_desk_ids)
+    params.update(mv_desk_params)
+    where_clauses.append(f"e.{mv_desk_sql}")
+
+    if req.apex_name and req.apex_name.strip():
+        apex_clean = req.apex_name.strip()
+        where_clauses.append("LOWER(COALESCE(e.teacher_apex, '')) LIKE LOWER(:apex_name)")
+        params["apex_name"] = f"%{apex_clean.removesuffix(' Apex').removesuffix(' apex').strip()}%"
+
+    if req.district and req.district.strip():
+        where_clauses.append("LOWER(TRIM(COALESCE(e.teacher_district, ''))) = LOWER(:district)")
+        params["district"] = req.district.strip()
+
+    if req.state and req.state.strip():
+        where_clauses.append("LOWER(COALESCE(e.teacher_state, '')) LIKE LOWER(:state)")
+        params["state"] = f"%{req.state.strip()}%"
+
+    if req.city and req.city.strip():
+        where_clauses.append("LOWER(COALESCE(e.teacher_city, '')) LIKE LOWER(:city)")
+        params["city"] = f"%{req.city.strip()}%"
+
+    where_sql = " AND ".join(where_clauses)
+    selected_cids_sql = ", ".join(cid_placeholders)
+    mv_desk_filter_sql = f"m.{mv_desk_sql}"
+
+    summary_sql = (
+        load_query_file("teacher_inactive_summary.sql")
+        .replace("{{WHERE_CLAUSE}}", where_sql)
+        .replace("{{SELECTED_COURSE_IDS}}", selected_cids_sql)
+        .replace("{{MV_DESK_FILTER}}", mv_desk_filter_sql)
+    )
+    list_sql = (
+        load_query_file("teacher_inactive_list.sql")
+        .replace("{{WHERE_CLAUSE}}", where_sql)
+        .replace("{{SELECTED_COURSE_IDS}}", selected_cids_sql)
+        .replace("{{MV_DESK_FILTER}}", mv_desk_filter_sql)
+    )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f_sum = pool.submit(contextvars.copy_context().run, run_query, summary_sql, params, desk_ids=desk_ids)
+        f_list = pool.submit(contextvars.copy_context().run, run_query, list_sql, params, desk_ids=desk_ids)
+        summary_df = f_sum.result()
+        list_df = f_list.result()
+
+    summary_resp = dataframe_to_response(
+        summary_df,
+        sql_query=summary_sql,
+        sql_params=params,
+        suggested_chart=ChartSuggestion(
+            chart_type="bar",
+            x_key="course_name",
+            y_keys=["not_taught_count", "taught_count"],
+            title="Eligible Teachers: Not Taught vs Taught by Course Type",
+        ),
+    )
+    teachers_resp = dataframe_to_response(list_df, sql_query=list_sql, sql_params=params)
+    return TeacherInactiveResponse(
+        summary_by_course_type=summary_resp,
+        teachers=teachers_resp,
+        summary={"courses_selected": len(cleaned_cids)},
     )
 
 
