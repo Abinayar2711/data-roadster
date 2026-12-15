@@ -23,7 +23,7 @@ import { OverviewView } from "./components/OverviewView";
 import { ParticipantJourneyView } from "./components/ParticipantJourneyView";
 import { TeacherDetailsView } from "./components/TeacherDetailsView";
 import { TeacherPerformanceView } from "./components/TeacherPerformanceView";
-import type { LlmConfig, MetaResponse, OverviewResponse, UserSession } from "./types";
+import type { LlmConfig, MetaResponse, OverviewResponse, UserRole, UserSession } from "./types";
 
 type TabId =
   | "overview"
@@ -35,15 +35,31 @@ type TabId =
   | "nlp"
   | "admin_cache";
 
-const NAV_ITEMS: { id: TabId; label: string; subtitle: string; icon: typeof BarChart2; adminOnly?: boolean; experimental?: boolean }[] = [
-  { id: "overview", label: "Overview", subtitle: "Organization KPIs", icon: BarChart2 },
-  { id: "teachers", label: "Teacher Performance", subtitle: "Codes & Attendance", icon: GraduationCap },
-  { id: "teacher_details", label: "Teacher Details", subtitle: "Profile & TTC Journey", icon: UserCheck },
-  { id: "inactive_teachers", label: "Inactive Teachers", subtitle: "Eligible · Not Taught", icon: UserX },
-  { id: "courses", label: "Event Explorer", subtitle: "Apex, District & Desk", icon: BookOpen },
-  { id: "participants", label: "Participant Journey", subtitle: "Course History", icon: Users },
-  { id: "nlp", label: "Ad-Hoc AI & Graphs", subtitle: "LLM + Semantic Cache", icon: Sparkles, experimental: true },
-  { id: "admin_cache", label: "Semantic Cache", subtitle: "Query Library & Review", icon: DatabaseZap, experimental: true },
+const ROLE_RANK: Record<UserRole, number> = {
+  user: 1,
+  power_user: 2,
+  admin: 3,
+};
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "Admin",
+  power_user: "Power User",
+  user: "User",
+};
+
+function hasMinRole(userRole: UserRole | undefined, minRole: UserRole = "user"): boolean {
+  return ROLE_RANK[userRole ?? "user"] >= ROLE_RANK[minRole];
+}
+
+const NAV_ITEMS: { id: TabId; label: string; subtitle: string; icon: typeof BarChart2; minRole?: UserRole; experimental?: boolean }[] = [
+  { id: "overview", label: "Overview", subtitle: "Organization KPIs", icon: BarChart2, minRole: "user" },
+  { id: "teachers", label: "Teacher Performance", subtitle: "Codes & Attendance", icon: GraduationCap, minRole: "user" },
+  { id: "teacher_details", label: "Teacher Details", subtitle: "Profile & TTC Journey", icon: UserCheck, minRole: "user" },
+  { id: "inactive_teachers", label: "Inactive Teachers", subtitle: "Eligible · Not Taught", icon: UserX, minRole: "power_user" },
+  { id: "courses", label: "Event Explorer", subtitle: "Apex, District & Desk", icon: BookOpen, minRole: "user" },
+  { id: "participants", label: "Participant Journey", subtitle: "Course History", icon: Users, minRole: "user" },
+  { id: "nlp", label: "Ad-Hoc AI & Graphs", subtitle: "LLM + Semantic Cache", icon: Sparkles, minRole: "power_user", experimental: true },
+  { id: "admin_cache", label: "Semantic Cache", subtitle: "Query Library & Review", icon: DatabaseZap, minRole: "power_user", experimental: true },
 ];
 
 export function App() {
@@ -121,7 +137,9 @@ export function App() {
     );
   }
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === activeTab)!;
+  const visibleNavItems = NAV_ITEMS.filter((item) => hasMinRole(user.role, item.minRole));
+  const safeActiveTab = visibleNavItems.some((item) => item.id === activeTab) ? activeTab : "overview";
+  const currentNav = visibleNavItems.find((n) => n.id === safeActiveTab) ?? visibleNavItems[0];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
@@ -139,9 +157,9 @@ export function App() {
         </div>
 
         <nav className="flex gap-1 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:gap-1">
-          {NAV_ITEMS.filter((item) => !item.adminOnly || user.user_name === "admin").map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active = safeActiveTab === item.id;
             return (
               <button
                 key={item.id}
@@ -175,7 +193,10 @@ export function App() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                {user.user_name}
+                <span>{user.user_name}</span>
+                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                  {ROLE_LABELS[user.role ?? "user"]}
+                </span>
               </div>
               <button
                 type="button"
@@ -228,30 +249,36 @@ export function App() {
             </div>
           )}
 
-          <div className={activeTab === "overview" ? "block" : "hidden"}>
+          <div className={safeActiveTab === "overview" ? "block" : "hidden"}>
             <OverviewView overview={overview} loading={loading} onNavigate={setActiveTab} />
           </div>
-          <div className={activeTab === "teachers" ? "block" : "hidden"}>
-            <TeacherPerformanceView meta={meta} isActive={activeTab === "teachers"} />
+          <div className={safeActiveTab === "teachers" ? "block" : "hidden"}>
+            <TeacherPerformanceView meta={meta} isActive={safeActiveTab === "teachers"} />
           </div>
-          <div className={activeTab === "teacher_details" ? "block" : "hidden"}>
+          <div className={safeActiveTab === "teacher_details" ? "block" : "hidden"}>
             <TeacherDetailsView meta={meta} />
           </div>
-          <div className={activeTab === "inactive_teachers" ? "block" : "hidden"}>
-            <InactiveTeachersView meta={meta} />
+          {hasMinRole(user.role, "power_user") && (
+            <div className={safeActiveTab === "inactive_teachers" ? "block" : "hidden"}>
+              <InactiveTeachersView meta={meta} />
+            </div>
+          )}
+          <div className={safeActiveTab === "courses" ? "block" : "hidden"}>
+            <CourseExplorerView meta={meta} isActive={safeActiveTab === "courses"} />
           </div>
-          <div className={activeTab === "courses" ? "block" : "hidden"}>
-            <CourseExplorerView meta={meta} isActive={activeTab === "courses"} />
-          </div>
-          <div className={activeTab === "participants" ? "block" : "hidden"}>
+          <div className={safeActiveTab === "participants" ? "block" : "hidden"}>
             <ParticipantJourneyView meta={meta} />
           </div>
-          <div className={activeTab === "nlp" ? "block" : "hidden"}>
-            <NlpQueryView llmConfig={llmConfig} onUpdateLlmConfig={setLlmConfig} />
-          </div>
-          <div className={activeTab === "admin_cache" ? "block" : "hidden"}>
-            <AdminCacheView isActive={activeTab === "admin_cache"} isAdmin={user.user_name === "admin"} />
-          </div>
+          {hasMinRole(user.role, "power_user") && (
+            <div className={safeActiveTab === "nlp" ? "block" : "hidden"}>
+              <NlpQueryView llmConfig={llmConfig} onUpdateLlmConfig={setLlmConfig} />
+            </div>
+          )}
+          {hasMinRole(user.role, "power_user") && (
+            <div className={safeActiveTab === "admin_cache" ? "block" : "hidden"}>
+              <AdminCacheView isActive={safeActiveTab === "admin_cache"} isAdmin={user.role === "admin"} />
+            </div>
+          )}
         </div>
       </main>
     </div>

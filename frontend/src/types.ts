@@ -52,9 +52,12 @@ export interface SemanticCacheEntry {
   updated_at: string;
 }
 
+export type UserRole = "admin" | "power_user" | "user";
+
 export interface UserSession {
   user_name: string;
   desk_ids: number[];
+  role: UserRole;
 }
 
 export interface DeskMeta {

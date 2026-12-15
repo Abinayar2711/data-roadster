@@ -386,6 +386,7 @@ def get_inactive_teachers_report(
     req: TeacherInactiveRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> TeacherInactiveResponse:
+    _require_power_user(user)
     desk_ids = user.desk_ids
     cleaned_cids = sorted({str(cid).strip() for cid in req.course_type_ids if str(cid).strip()})
     if not cleaned_cids:
@@ -698,6 +699,7 @@ async def run_nlp_query(
     req: NLPQueryRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> NLPQueryResponse:
+    _require_power_user(user)
     desk_ids = user.desk_ids
     try:
         return await execute_nlp_query(
@@ -717,8 +719,13 @@ async def run_nlp_query(
 
 
 def _require_admin(user: AuthenticatedUser) -> None:
-    if user.user_name != "admin":
+    if user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin privileges required.")
+
+
+def _require_power_user(user: AuthenticatedUser) -> None:
+    if user.role not in ("admin", "power_user"):
+        raise HTTPException(status_code=403, detail="Power user or admin privileges required.")
 
 
 @router.post("/nlp/cache/{cache_id}/flag")
@@ -727,6 +734,7 @@ def flag_semantic_cache_entry(
     req: SemanticCacheFlagRequest | None = Body(default=None),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
+    _require_power_user(user)
     note = req.note.strip() if req and req.note else None
     ok = get_semantic_cache().set_status(
         cache_id,
@@ -745,6 +753,7 @@ def list_semantic_cache(
     search: str | None = Query(default=None),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
+    _require_power_user(user)
     schema_hash = compute_schema_hash(get_live_schema_context())
     entries = get_semantic_cache().list_entries(status=status, search=search)
     return {"current_schema_hash": schema_hash, "entries": entries}

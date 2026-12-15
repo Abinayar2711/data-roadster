@@ -111,6 +111,7 @@ class LoginRequest(BaseModel):
 class UserResponse(BaseModel):
     user_name: str
     desk_ids: list[int]
+    role: Literal["admin", "power_user", "user"] = "user"
 
 
 class CsvExportRequest(BaseModel):
