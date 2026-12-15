@@ -145,6 +145,7 @@ export function TeacherPerformanceView({ meta, isActive = true }: TeacherPerform
           <div>
             <CourseMultiSelect
               courses={meta?.courses ?? []}
+              deletedIds={meta?.deleted_course_ids}
               selectedIds={selectedCourseIds}
               onChange={setSelectedCourseIds}
             />
