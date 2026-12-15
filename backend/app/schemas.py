@@ -50,6 +50,25 @@ class TeacherDetailsResponse(BaseModel):
     ttc_journey: DataFrameResponse
 
 
+class TeacherInactiveRequest(BaseModel):
+    course_type_ids: list[str] = Field(default_factory=list)
+    employment_type: str = "all"
+    teacher_status: str = "Active"
+    desk_id: int | None = None
+    apex_name: str | None = None
+    state: str | None = None
+    district: str | None = None
+    city: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+class TeacherInactiveResponse(BaseModel):
+    summary_by_course_type: DataFrameResponse
+    teachers: DataFrameResponse
+    summary: dict[str, Any]
+
+
 class NLPQueryRequest(BaseModel):
     question: str = Field(..., min_length=2)
     llm_endpoint: str | None = None

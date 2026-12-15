@@ -178,6 +178,44 @@ export function fetchTeacherDetails(
   return req;
 }
 
+export function fetchInactiveTeachers(payload: {
+  course_type_ids: string[];
+  employment_type?: string;
+  teacher_status?: string;
+  desk_id?: number | null;
+  apex_name?: string | null;
+  state?: string | null;
+  district?: string | null;
+  city?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+}): Promise<import("./types").TeacherInactiveResponse> {
+  const normalized = {
+    ...payload,
+    course_type_ids: [...payload.course_type_ids].sort(),
+  };
+  const key = `inactive_teachers:${JSON.stringify(normalized)}`;
+  const cached = REPORT_CACHE.get(key) as import("./types").TeacherInactiveResponse | undefined;
+  if (cached) return Promise.resolve(cached);
+
+  const pending = IN_FLIGHT.get(key) as Promise<import("./types").TeacherInactiveResponse> | undefined;
+  if (pending) return pending;
+
+  const req = requestJson<import("./types").TeacherInactiveResponse>("/api/reports/teachers/inactive", {
+    method: "POST",
+    body: JSON.stringify(normalized),
+  })
+    .then((res) => {
+      REPORT_CACHE.set(key, res);
+      return res;
+    })
+    .finally(() => {
+      IN_FLIGHT.delete(key);
+    });
+  IN_FLIGHT.set(key, req);
+  return req;
+}
+
 export function runNlpQuery(payload: {
   question: string;
   llm_endpoint?: string | null;
