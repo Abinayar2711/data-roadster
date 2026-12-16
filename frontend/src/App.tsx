@@ -58,8 +58,8 @@ const NAV_ITEMS: { id: TabId; label: string; subtitle: string; icon: typeof BarC
   { id: "inactive_teachers", label: "Inactive Teachers", subtitle: "Eligible · Not Taught", icon: UserX, minRole: "power_user" },
   { id: "courses", label: "Course Explorer", subtitle: "Apex, District & Desk", icon: BookOpen, minRole: "user" },
   { id: "participants", label: "Participant Journey", subtitle: "Course History", icon: Users, minRole: "user" },
-  { id: "nlp", label: "Ad-Hoc AI & Graphs", subtitle: "LLM + Semantic Cache", icon: Sparkles, minRole: "power_user", experimental: true },
-  { id: "admin_cache", label: "Semantic Cache", subtitle: "Query Library & Review", icon: DatabaseZap, minRole: "power_user", experimental: true },
+  { id: "nlp", label: "Ad-Hoc AI & Graphs", subtitle: "LLM + Semantic Cache", icon: Sparkles, minRole: "user", experimental: true },
+  { id: "admin_cache", label: "Semantic Cache", subtitle: "Query Library & Review", icon: DatabaseZap, minRole: "user", experimental: true },
 ];
 
 export function App() {
@@ -269,16 +269,12 @@ export function App() {
           <div className={safeActiveTab === "participants" ? "block" : "hidden"}>
             <ParticipantJourneyView meta={meta} />
           </div>
-          {hasMinRole(user.role, "power_user") && (
-            <div className={safeActiveTab === "nlp" ? "block" : "hidden"}>
-              <NlpQueryView llmConfig={llmConfig} onUpdateLlmConfig={setLlmConfig} />
-            </div>
-          )}
-          {hasMinRole(user.role, "power_user") && (
-            <div className={safeActiveTab === "admin_cache" ? "block" : "hidden"}>
-              <AdminCacheView isActive={safeActiveTab === "admin_cache"} isAdmin={user.role === "admin"} />
-            </div>
-          )}
+          <div className={safeActiveTab === "nlp" ? "block" : "hidden"}>
+            <NlpQueryView llmConfig={llmConfig} onUpdateLlmConfig={setLlmConfig} />
+          </div>
+          <div className={safeActiveTab === "admin_cache" ? "block" : "hidden"}>
+            <AdminCacheView isActive={safeActiveTab === "admin_cache"} isAdmin={user.role === "admin"} />
+          </div>
         </div>
       </main>
     </div>

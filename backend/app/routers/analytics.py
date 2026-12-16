@@ -856,7 +856,6 @@ async def run_nlp_query(
     req: NLPQueryRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> NLPQueryResponse:
-    _require_power_user(user)
     desk_ids = user.desk_ids
     try:
         return await execute_nlp_query(
@@ -891,7 +890,6 @@ def flag_semantic_cache_entry(
     req: SemanticCacheFlagRequest | None = Body(default=None),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    _require_power_user(user)
     note = req.note.strip() if req and req.note else None
     ok = get_semantic_cache().set_status(
         cache_id,
@@ -910,7 +908,6 @@ def list_semantic_cache(
     search: str | None = Query(default=None),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    _require_power_user(user)
     schema_hash = compute_schema_hash(get_live_schema_context())
     entries = get_semantic_cache().list_entries(status=status, search=search)
     return {"current_schema_hash": schema_hash, "entries": entries}
