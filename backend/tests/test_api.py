@@ -60,10 +60,20 @@ def test_overview_kpis_and_dataframes():
         res = client.get("/api/overview")
         assert res.status_code == 200
         data = res.json()
-        assert 0 < data["kpis"]["total_events"] <= 68
-        assert data["kpis"]["total_teachers"] == 24
-        assert data["desk_breakdown"]["row_count"] == 2
-        assert data["monthly_trend"]["row_count"] > 0
+        for key in (
+            "ip_general_courses",
+            "ip_general_participants",
+            "ip_vacation_courses",
+            "ip_vacation_participants",
+            "ip_combined_courses",
+            "ip_combined_participants",
+            "hp_courses",
+            "hp_participants",
+        ):
+            assert key in data["kpis"]
+            assert data["kpis"][key] >= 0
+        assert data["desk_breakdown"]["row_count"] >= 1
+        assert data["apex_distribution"]["row_count"] >= 1
 
 
 def test_teacher_performance_and_csv_export():

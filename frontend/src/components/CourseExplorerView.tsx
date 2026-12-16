@@ -241,7 +241,7 @@ export function CourseExplorerView({ meta, isActive = true }: CourseExplorerView
       {data && (
         <>
           {data.summary && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
                 <p className="text-[11px] font-medium text-slate-500">Events Matched</p>
                 <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
@@ -252,18 +252,6 @@ export function CourseExplorerView({ meta, isActive = true }: CourseExplorerView
                 <p className="text-[11px] font-medium text-slate-500">Total Registrations</p>
                 <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
                   {data.summary.total_registrations}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <p className="text-[11px] font-medium text-slate-500">New Participants</p>
-                <p className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">
-                  {data.summary.new_participants}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <p className="text-[11px] font-medium text-slate-500">Repeat Participants</p>
-                <p className="mt-1 text-xl font-bold text-indigo-700 tabular-nums">
-                  {data.summary.repeat_participants}
                 </p>
               </div>
             </div>

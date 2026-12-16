@@ -166,15 +166,13 @@ def _compute_overview(desk_ids: list[int]) -> dict[str, Any]:
     if cached and (now - cached[0]) < _OVERVIEW_TTL_SECONDS:
         return cached[1]
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         f_kpis = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_kpis.sql"), desk_ids=desk_ids)
         f_desk = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_desk_breakdown.sql"), desk_ids=desk_ids)
-        f_trend = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_monthly_trend.sql"), desk_ids=desk_ids)
         f_apex = pool.submit(contextvars.copy_context().run, run_query, load_query_file("overview_apex_distribution.sql"), desk_ids=desk_ids)
 
         kpis_df = f_kpis.result()
         desk_df = f_desk.result()
-        trend_df = f_trend.result()
         apex_df = f_apex.result()
 
     kpis = dataframe_to_response(kpis_df).rows[0]
@@ -186,16 +184,7 @@ def _compute_overview(desk_ids: list[int]) -> dict[str, Any]:
                 chart_type="bar",
                 x_key="desk_name",
                 y_keys=["total_registrations", "events_count"],
-                title="Events & Registrations by Desk",
-            ),
-        ).model_dump(),
-        "monthly_trend": dataframe_to_response(
-            trend_df,
-            suggested_chart=ChartSuggestion(
-                chart_type="area",
-                x_key="month",
-                y_keys=["new_participants", "repeat_participants"],
-                title="Monthly New vs Repeat Participants",
+                title="All Courses: Events & Registrations by Desk (Last 3M)",
             ),
         ).model_dump(),
         "apex_distribution": dataframe_to_response(
@@ -204,7 +193,7 @@ def _compute_overview(desk_ids: list[int]) -> dict[str, Any]:
                 chart_type="pie",
                 x_key="apex_name",
                 y_keys=["total_registrations"],
-                title="Registrations by Apex",
+                title="All Assigned Desks: Registrations by Apex (Last 3M)",
             ),
         ).model_dump(),
     }
