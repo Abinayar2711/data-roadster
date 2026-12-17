@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import logging
+import re
 import time
 from datetime import date
 from typing import Any
@@ -767,23 +768,33 @@ def search_participants(
     if len(raw) < 2:
         return {"participants": []}
 
-    desk_sql, desk_params = _desk_filter_sql(desk_ids)
-    params: dict[str, Any] = {**desk_params}
+    params: dict[str, Any] = {}
 
     # Avoid multi-column OR + LOWER() which prevents index usage in Postgres 10
     if "@" in raw or ("." in raw and " " not in raw):
         match_clause = "participant_email ILIKE :term"
         params["term"] = f"%{raw}%"
-    elif " " not in raw and any(ch.isdigit() for ch in raw):
-        match_clause = "global_contact_id = :exact_id"
-        params["exact_id"] = raw
+    elif re.fullmatch(r"[\d\s+\-]+", raw):
+        digits = re.sub(r"\D", "", raw)
+        if len(digits) != 10:
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter a 10-digit phone number (without +91 country code).",
+            )
+        match_clause = (
+            "participant_phone IN (:phone_plain, :phone_plus91, :phone_91, :phone_plus91_space, :phone_plus91_dash)"
+        )
+        params["phone_plain"] = digits
+        params["phone_plus91"] = f"+91{digits}"
+        params["phone_91"] = f"91{digits}"
+        params["phone_plus91_space"] = f"+91 {digits}"
+        params["phone_plus91_dash"] = f"+91-{digits}"
     else:
         match_clause = "participant_name ILIKE :term"
         params["term"] = f"%{raw}%"
 
-    where_clauses = [desk_sql, match_clause]
     template = load_query_file("participants_search.sql")
-    sql = template.replace("{{WHERE_CLAUSE}}", " AND ".join(where_clauses))
+    sql = template.replace("{{WHERE_CLAUSE}}", match_clause)
     df = run_query(sql, params, desk_ids=desk_ids)
     return {"participants": dataframe_to_response(df).rows}
 

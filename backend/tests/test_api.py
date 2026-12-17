@@ -159,6 +159,13 @@ def test_participant_journey_bucket():
         participants = search.json()["participants"]
         assert len(participants) > 0
 
+        phone_search = client.get("/api/reports/participants/search", params={"q": "9700000001"})
+        assert phone_search.status_code == 200
+        assert len(phone_search.json()["participants"]) == 1
+
+        bad_phone = client.get("/api/reports/participants/search", params={"q": "+919700000001"})
+        assert bad_phone.status_code == 400
+
         first = participants[0]
         journey = client.get(f"/api/reports/participants/{first['participant_email']}/journey")
         assert journey.status_code == 200
