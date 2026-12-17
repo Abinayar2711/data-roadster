@@ -32,6 +32,8 @@ from ..db import (
 from ..mysql_db import is_staging_mysql_configured, read_apex, read_courses
 from ..nlp import execute_nlp_query, get_semantic_cache, validate_read_only_sql
 from ..schemas import (
+    ApexPerformanceRequest,
+    ApexPerformanceResponse,
     ChartSuggestion,
     CsvExportRequest,
     DataFrameResponse,
@@ -61,6 +63,7 @@ _TEST_SAMPLE_PARAMS = {
 _META_CACHE: dict[tuple[str, bool, tuple[int, ...]], tuple[float, dict[str, Any]]] = {}
 _OVERVIEW_CACHE: dict[tuple[str, tuple[int, ...]], tuple[float, dict[str, Any]]] = {}
 _TEACHER_REPORT_CACHE: dict[tuple[Any, ...], tuple[float, TeacherReportResponse]] = {}
+_APEX_REPORT_CACHE: dict[tuple[Any, ...], tuple[float, ApexPerformanceResponse]] = {}
 _COURSES_REPORT_CACHE: dict[tuple[Any, ...], tuple[float, DataFrameResponse]] = {}
 _META_TTL_SECONDS = 900.0
 _OVERVIEW_TTL_SECONDS = 900.0
@@ -494,6 +497,83 @@ def get_teacher_performance(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> TeacherReportResponse:
     return _compute_teacher_report(req, user.desk_ids)
+
+
+@router.post("/reports/apex", response_model=ApexPerformanceResponse)
+def get_apex_performance(
+    req: ApexPerformanceRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> ApexPerformanceResponse:
+    desk_ids = user.desk_ids
+    cleaned_cids = sorted({str(cid).strip() for cid in req.course_type_ids if str(cid).strip()})
+    apex_key = (req.apex_name or "").strip().lower()
+    cache_key = (
+        get_backend_mode(),
+        tuple(sorted(desk_ids)),
+        apex_key,
+        tuple(cleaned_cids),
+        req.date_from,
+        req.date_to,
+    )
+    now = time.monotonic()
+    cached = _APEX_REPORT_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _REPORT_TTL_SECONDS:
+        return cached[1]
+
+    where_clauses: list[str] = ["1=1"]
+    params: dict[str, Any] = {}
+
+    if req.apex_name and req.apex_name.strip():
+        apex_clean = req.apex_name.strip()
+        where_clauses.append("LOWER(COALESCE(vt.teacher_apex, '')) LIKE LOWER(:apex_name)")
+        params["apex_name"] = f"%{apex_clean.removesuffix(' Apex').removesuffix(' apex').strip()}%"
+
+    if cleaned_cids:
+        cid_placeholders: list[str] = []
+        for idx, cid in enumerate(cleaned_cids):
+            key = f"cid_{idx}"
+            cid_placeholders.append(f":{key}")
+            params[key] = cid
+        where_clauses.append(f"v.course_type::text IN ({', '.join(cid_placeholders)})")
+
+    if req.date_from:
+        where_clauses.append("v.event_start_date >= :date_from")
+        params["date_from"] = req.date_from
+
+    if req.date_to:
+        where_clauses.append("v.event_start_date <= :date_to")
+        params["date_to"] = req.date_to
+
+    sql = load_query_file("apex_performance.sql").replace("{{WHERE_CLAUSE}}", " AND ".join(where_clauses))
+    df = run_query(sql, params, desk_ids=desk_ids)
+
+    teachers_matched = int(df["teacher_code"].nunique()) if not df.empty else 0
+    total_courses = int(df["courses_taught"].sum()) if not df.empty else 0
+    total_participants = int(df["total_participants"].sum()) if not df.empty else 0
+    avg_per_course = round(total_participants / total_courses, 1) if total_courses > 0 else 0.0
+
+    teachers_resp = dataframe_to_response(
+        df,
+        sql_query=sql,
+        sql_params=params,
+        suggested_chart=ChartSuggestion(
+            chart_type="bar",
+            x_key="teacher_name",
+            y_keys=["total_participants", "courses_taught"],
+            title="Courses & Participants by Base-Apex Teacher",
+        ),
+    )
+    resp = ApexPerformanceResponse(
+        teachers=teachers_resp,
+        summary={
+            "teachers_matched": teachers_matched,
+            "total_courses_taught": total_courses,
+            "total_participants_attended": total_participants,
+            "avg_per_course": avg_per_course,
+        },
+    )
+    _APEX_REPORT_CACHE[cache_key] = (now, resp)
+    return resp
 
 
 @router.get("/reports/teachers/{teacher_code}/details", response_model=TeacherDetailsResponse)

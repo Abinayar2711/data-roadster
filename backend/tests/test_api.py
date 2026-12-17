@@ -136,6 +136,16 @@ def test_teacher_performance_and_csv_export():
         assert "eligible_courses_not_taught" in idata["teachers"]["columns"]
         assert "program_id" in csv_res.text
 
+        apex_res = client.post(
+            "/api/reports/apex",
+            json={"apex_name": "India Apex", "course_type_ids": [first_cid]},
+        )
+        assert apex_res.status_code == 200
+        adata = apex_res.json()
+        assert "base_apex" in adata["teachers"]["columns"]
+        assert "courses_taught" in adata["teachers"]["columns"]
+        assert "total_participants" in adata["teachers"]["columns"]
+
 
 def test_courses_filter_bucket():
     with TestClient(app) as client:
